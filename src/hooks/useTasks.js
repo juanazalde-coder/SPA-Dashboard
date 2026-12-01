@@ -1,77 +1,118 @@
 import { useEffect, useState } from "react";
-import { getTasks, saveTasks } from "../services/taskService";
-import { createTask, deleteTask, toggleTaskStatus } from "../utils/taskHelpers";
+import { TASK_STATUS } from "../constants/taskConstants";
+import {
+    getTasks,
+    loadCompletionLogs,
+    saveCompletionLogs,
+    saveTasks,
+} from "../services/taskService";
+import {
+    createCompletionLog,
+    createTask,
+    deleteTask,
+    getLocalDateKey,
+    toggleTaskStatus,
+} from "../utils/taskHelpers";
 
 export function useTasks() {
     const [tasks, setTasks] = useState([]);
+    const [logs, setLogs] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState(null);
 
     useEffect(() => {
         let isMounted = true;
 
-        async function loadInitialTasks() {
+        async function init() {
             try {
                 setIsLoading(true);
                 setError(null);
 
-                const storedTasks = await getTasks();
+                const [storedTasks, storedLogs] = await Promise.all([
+                    getTasks(),
+                    loadCompletionLogs(),
+                ]);
 
-                if (isMounted) {
-                    setTasks(storedTasks);
-                }
+                if (!isMounted) return;
+                setTasks(storedTasks);
+                setLogs(storedLogs);
             } catch (err) {
-                if (isMounted) {
-                    setError("Could not load tasks.");
-                    console.error(err);
-                }
+                if (!isMounted) return;
+                setError("Failed to load tasks or history.");
+                console.error(err);
             } finally {
-                if (isMounted) {
-                    setIsLoading(false);
-                }
+                if (isMounted) setIsLoading(false);
             }
         }
 
-        loadInitialTasks();
+        init();
 
         return () => {
             isMounted = false;
         };
     }, []);
 
-    async function persistAndUpdate(updaterFn) {
+    async function addTask(taskInput) {
         try {
             setError(null);
-            const updatedTasks = updaterFn(tasks);
+            const newTask = createTask(taskInput);
+            const updatedTasks = [newTask, ...tasks];
+
             setTasks(updatedTasks);
             await saveTasks(updatedTasks);
         } catch (err) {
-            setError(err.message || "Failed to update tasks.");
+            setError(err.message || "Failed to add task.");
             console.error(err);
         }
     }
 
-    async function addTask(taskInput) {
-        await persistAndUpdate((currentTasks) => {
-            const newTask = createTask(taskInput);
-            return [newTask, ...currentTasks];
-        });
-    }
-
     async function toggleTask(taskId) {
-        await persistAndUpdate((currentTasks) =>
-            toggleTaskStatus(currentTasks, taskId),
-        );
+        const targetTask = tasks.find((task) => task.id === taskId);
+        if (!targetTask) return;
+
+        const willComplete = targetTask.status !== TASK_STATUS.COMPLETED;
+        const todayKey = getLocalDateKey();
+
+        try {
+            setError(null);
+
+            const updatedTasks = toggleTaskStatus(tasks, taskId);
+            const updatedLogs = willComplete
+                ? [createCompletionLog(targetTask), ...logs]
+                : logs.filter(
+                      (log) =>
+                          !(log.taskId === taskId && log.dateKey === todayKey),
+                  );
+
+            setTasks(updatedTasks);
+            setLogs(updatedLogs);
+
+            await Promise.all([
+                saveTasks(updatedTasks),
+                saveCompletionLogs(updatedLogs),
+            ]);
+        } catch (err) {
+            setError(err.message || "Failed to toggle task.");
+            console.error(err);
+        }
     }
 
     async function removeTask(taskId) {
-        await persistAndUpdate((currentTasks) =>
-            deleteTask(currentTasks, taskId),
-        );
+        try {
+            setError(null);
+            const updatedTasks = deleteTask(tasks, taskId);
+
+            setTasks(updatedTasks);
+            await saveTasks(updatedTasks);
+        } catch (err) {
+            setError(err.message || "Failed to remove task.");
+            console.error(err);
+        }
     }
 
     return {
         tasks,
+        logs,
         isLoading,
         error,
         addTask,

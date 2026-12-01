@@ -1,4 +1,5 @@
 // src/App.jsx
+import { AnalyticsSection } from "./components/AnalyticsSection";
 import { StatsOverview } from "./components/StatsOverview";
 import { TaskForm } from "./components/TaskForm";
 import { TaskList } from "./components/TaskList";
@@ -6,10 +7,10 @@ import { useTasks } from "./hooks/useTasks";
 import { calculateTaskStats } from "./utils/taskStats";
 
 export default function App() {
-    const { tasks, isLoading, error, addTask, toggleTask, removeTask } =
+    const { tasks, logs, isLoading, error, addTask, toggleTask, removeTask } =
         useTasks();
 
-    const stats = calculateTaskStats(tasks);
+    const stats = calculateTaskStats(tasks, logs, "all");
 
     return (
         <div className="min-h-screen bg-canvas text-text-primary px-4 py-8">
@@ -25,7 +26,7 @@ export default function App() {
                         </p>
                     </div>
                     <span className="text-xs font-mono px-2.5 py-1 rounded bg-surface border border-border text-text-secondary">
-                        v0.2 Modular
+                        v0.3 History
                     </span>
                 </header>
 
@@ -65,6 +66,9 @@ export default function App() {
                         onRemoveTask={removeTask}
                     />
                 </section>
+
+                {/* Analytics & History */}
+                <AnalyticsSection tasks={tasks} logs={logs} />
             </div>
         </div>
     );

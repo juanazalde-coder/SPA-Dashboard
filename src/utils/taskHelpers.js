@@ -5,7 +5,6 @@ import {
     TASK_STATUS,
 } from "../constants/taskConstants";
 
-// Crear Tareas
 export function createTask({
     title,
     category = DEFAULT_CATEGORIES[0],
@@ -32,7 +31,6 @@ export function createTask({
     };
 }
 
-// Marcar tareas como completadas
 export function toggleTaskStatus(tasks, taskId) {
     return tasks.map((task) => {
         if (task.id !== taskId) {
@@ -49,7 +47,26 @@ export function toggleTaskStatus(tasks, taskId) {
     });
 }
 
-//Borrar Tareas
 export function deleteTask(tasks, taskId) {
     return tasks.filter((task) => task.id !== taskId);
+}
+
+export function getLocalDateKey(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+}
+
+export function createCompletionLog(task, date = new Date()) {
+    const randomSuffix = Math.random().toString(36).slice(2, 6);
+    return {
+        id: `log-${Date.now()}-${randomSuffix}`,
+        taskId: task.id,
+        taskTitle: task.title,
+        category: task.category,
+        priority: task.priority,
+        completedAt: date.toISOString(),
+        dateKey: getLocalDateKey(date),
+    };
 }
