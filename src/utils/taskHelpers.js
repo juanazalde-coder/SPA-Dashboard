@@ -66,6 +66,7 @@ export function createCompletionLog(task, date = new Date()) {
         taskTitle: task.title,
         category: task.category,
         priority: task.priority,
+        repeat: task.repeat || REPEAT_FREQUENCY.NONE,
         completedAt: date.toISOString(),
         dateKey: getLocalDateKey(date),
     };
