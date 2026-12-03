@@ -1,7 +1,20 @@
+// src/pages/AnalyticsPage.jsx
 import { AnalyticsSection } from "../components/AnalyticsSection";
 
-export function AnalyticsPage({ tasks, logs, onClearLogs }) {
+export function AnalyticsPage({
+    tasks,
+    logs,
+    onClearLogs,
+    onToggleLogForDate,
+}) {
     return (
-        <AnalyticsSection tasks={tasks} logs={logs} onClearLogs={onClearLogs} />
+        <div className="space-y-6">
+            <AnalyticsSection
+                tasks={tasks}
+                logs={logs}
+                onClearLogs={onClearLogs}
+                onToggleLogForDate={onToggleLogForDate}
+            />
+        </div>
     );
 }

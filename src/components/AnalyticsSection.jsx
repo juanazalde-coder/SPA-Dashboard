@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { REPEAT_FREQUENCY } from "../constants/taskConstants";
 import { calculateTaskStats } from "../utils/taskStats";
 import { DonutChart } from "./DonutChart";
+import { HistoricalEffectivenessSection } from "./HistoricalEffectivenessSection";
 
 const TIMEFRAME_OPTIONS = [
     { id: "today", label: "Today" },
@@ -37,7 +38,12 @@ function getPriorityColor(priority) {
     return "#fbbf24"; // amber-400 para medium
 }
 
-export function AnalyticsSection({ tasks, logs, onClearLogs }) {
+export function AnalyticsSection({
+    tasks,
+    logs,
+    onClearLogs,
+    onToggleLogForDate,
+}) {
     const [timeframe, setTimeframe] = useState("week");
     const [onlyDailyHabits, setOnlyDailyHabits] = useState(true);
     const [selectedCategory, setSelectedCategory] = useState("all");
@@ -67,7 +73,6 @@ export function AnalyticsSection({ tasks, logs, onClearLogs }) {
         return () => document.removeEventListener("keydown", handleKeyDown);
     }, [confirmingClear]);
 
-    // Resetear expansión al cambiar filtros o período para mantener la vista limpia
     useEffect(() => {
         setShowAllHabits(false);
     }, [timeframe, onlyDailyHabits, selectedCategory, selectedPriority]);
@@ -94,7 +99,6 @@ export function AnalyticsSection({ tasks, logs, onClearLogs }) {
         return Array.from(set);
     }, [baseHabits]);
 
-    // Si se eligió una categoría o prioridad que ya no existe en la vista actual, volver a "all"
     const activeCategory =
         selectedCategory !== "all" &&
         availableCategories.includes(selectedCategory)
@@ -251,51 +255,64 @@ export function AnalyticsSection({ tasks, logs, onClearLogs }) {
             </div>
 
             {/* 1. Current Task Snapshot */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                <div className="glass-surface rounded-2xl p-4 border border-white/10">
-                    <p className="text-[11px] uppercase tracking-wider text-zinc-400">
-                        Total Tasks
-                    </p>
-                    <p className="text-2xl font-semibold mt-1 text-zinc-100">
-                        {stats.total}
-                    </p>
-                    <p className="text-xs text-zinc-500 mt-1">
-                        In current list
-                    </p>
+            <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Today&apos;s Snapshot
+                    </span>
+                    <span className="text-[11px] text-zinc-500">
+                        Available tasks today
+                    </span>
                 </div>
 
-                <div className="glass-surface rounded-2xl p-4 border border-white/10">
-                    <p className="text-[11px] uppercase tracking-wider text-zinc-400">
-                        Completed
-                    </p>
-                    <p className="text-2xl font-semibold mt-1 text-emerald-400">
-                        {stats.completed}
-                    </p>
-                    <p className="text-xs text-zinc-500 mt-1">Tasks done</p>
-                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                    <div className="glass-surface rounded-2xl p-4 border border-white/10">
+                        <p className="text-[11px] uppercase tracking-wider text-zinc-400">
+                            Total Tasks
+                        </p>
+                        <p className="text-2xl font-semibold mt-1 text-zinc-100">
+                            {stats.total}
+                        </p>
+                        <p className="text-xs text-zinc-500 mt-1">
+                            Available today
+                        </p>
+                    </div>
 
-                <div className="glass-surface rounded-2xl p-4 border border-white/10">
-                    <p className="text-[11px] uppercase tracking-wider text-zinc-400">
-                        Remaining
-                    </p>
-                    <p className="text-2xl font-semibold mt-1 text-amber-400">
-                        {stats.pending}
-                    </p>
-                    <p className="text-xs text-zinc-500 mt-1">Still to do</p>
-                </div>
+                    <div className="glass-surface rounded-2xl p-4 border border-white/10">
+                        <p className="text-[11px] uppercase tracking-wider text-zinc-400">
+                            Completed
+                        </p>
+                        <p className="text-2xl font-semibold mt-1 text-emerald-400">
+                            {stats.completed}
+                        </p>
+                        <p className="text-xs text-zinc-500 mt-1">Done today</p>
+                    </div>
 
-                <div className="glass-surface rounded-2xl p-4 border border-white/10">
-                    <p className="text-[11px] uppercase tracking-wider text-zinc-400">
-                        Completion Rate
-                    </p>
-                    <p className="text-2xl font-semibold mt-1 text-zinc-100">
-                        {stats.completionRate}%
-                    </p>
-                    <div className="mt-2 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                        <div
-                            className="h-full bg-emerald-400 transition-all duration-300"
-                            style={{ width: `${stats.completionRate}%` }}
-                        />
+                    <div className="glass-surface rounded-2xl p-4 border border-white/10">
+                        <p className="text-[11px] uppercase tracking-wider text-zinc-400">
+                            Remaining
+                        </p>
+                        <p className="text-2xl font-semibold mt-1 text-amber-400">
+                            {stats.pending}
+                        </p>
+                        <p className="text-xs text-zinc-500 mt-1">
+                            Left for today
+                        </p>
+                    </div>
+
+                    <div className="glass-surface rounded-2xl p-4 border border-white/10">
+                        <p className="text-[11px] uppercase tracking-wider text-zinc-400">
+                            Completion Rate
+                        </p>
+                        <p className="text-2xl font-semibold mt-1 text-zinc-100">
+                            {stats.completionRate}%
+                        </p>
+                        <div className="mt-2 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                            <div
+                                className="h-full bg-emerald-400 transition-all duration-300"
+                                style={{ width: `${stats.completionRate}%` }}
+                            />
+                        </div>
                     </div>
                 </div>
             </div>
@@ -530,77 +547,90 @@ export function AnalyticsSection({ tasks, logs, onClearLogs }) {
                 />
             </div>
 
-            {/* 4. Completion Rate by Priority */}
-            <div className="glass-surface rounded-2xl p-4 sm:p-5 border border-white/10 space-y-4">
-                <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
-                        Completion Rate by Priority
-                    </h3>
-                    <p className="text-xs text-zinc-400 mt-0.5">
-                        Percentage of tasks finished within each priority level
-                    </p>
-                </div>
+            {/* 4. Today's Completion Rate by Priority OR Historical Effectiveness */}
+            {timeframe === "today" ? (
+                <div className="glass-surface rounded-2xl p-4 sm:p-5 border border-white/10 space-y-4">
+                    <div>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                            Completion Rate by Priority
+                        </h3>
+                        <p className="text-xs text-zinc-400 mt-0.5">
+                            Percentage of today&apos;s tasks finished within
+                            each priority level
+                        </p>
+                    </div>
 
-                {stats.total === 0 ? (
-                    <p className="text-sm text-zinc-400 py-4 text-center">
-                        Add tasks to see completion rates by priority.
-                    </p>
-                ) : (
-                    <div className="space-y-3.5">
-                        {stats.priorityBreakdown.map((item) => {
-                            const color = getPriorityColor(item.key);
-                            const hasTasks = item.total > 0;
+                    {stats.total === 0 ? (
+                        <p className="text-sm text-zinc-400 py-4 text-center">
+                            Add tasks to see completion rates by priority.
+                        </p>
+                    ) : (
+                        <div className="space-y-3.5">
+                            {stats.priorityBreakdown.map((item) => {
+                                const color = getPriorityColor(item.key);
+                                const hasTasks = item.total > 0;
 
-                            return (
-                                <div key={item.key} className="space-y-1.5">
-                                    <div className="flex items-center justify-between gap-2 text-xs">
-                                        <span className="inline-flex items-center gap-2 font-medium text-zinc-200 capitalize">
-                                            <span
-                                                aria-hidden="true"
-                                                className="h-2 w-2 rounded-full"
+                                return (
+                                    <div key={item.key} className="space-y-1.5">
+                                        <div className="flex items-center justify-between gap-2 text-xs">
+                                            <span className="inline-flex items-center gap-2 font-medium text-zinc-200 capitalize">
+                                                <span
+                                                    aria-hidden="true"
+                                                    className="h-2 w-2 rounded-full"
+                                                    style={{
+                                                        backgroundColor: color,
+                                                    }}
+                                                />
+                                                {item.key}
+                                            </span>
+
+                                            <span className="font-mono text-zinc-300">
+                                                {hasTasks ? (
+                                                    <>
+                                                        <span className="text-zinc-400 mr-2">
+                                                            {item.completed}/
+                                                            {item.total} done
+                                                        </span>
+                                                        <span className="text-zinc-100 font-semibold">
+                                                            {
+                                                                item.completionRate
+                                                            }
+                                                            %
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    <span className="text-zinc-500">
+                                                        No tasks
+                                                    </span>
+                                                )}
+                                            </span>
+                                        </div>
+
+                                        <div className="h-2 w-full rounded-full bg-white/8 overflow-hidden">
+                                            <div
+                                                className="h-full rounded-full transition-all duration-300"
                                                 style={{
+                                                    width: hasTasks
+                                                        ? `${item.completionRate}%`
+                                                        : "0%",
                                                     backgroundColor: color,
                                                 }}
                                             />
-                                            {item.key}
-                                        </span>
-
-                                        <span className="font-mono text-zinc-300">
-                                            {hasTasks ? (
-                                                <>
-                                                    <span className="text-zinc-400 mr-2">
-                                                        {item.completed}/
-                                                        {item.total} done
-                                                    </span>
-                                                    <span className="text-zinc-100 font-semibold">
-                                                        {item.completionRate}%
-                                                    </span>
-                                                </>
-                                            ) : (
-                                                <span className="text-zinc-500">
-                                                    No tasks
-                                                </span>
-                                            )}
-                                        </span>
+                                        </div>
                                     </div>
-
-                                    <div className="h-2 w-full rounded-full bg-white/8 overflow-hidden">
-                                        <div
-                                            className="h-full rounded-full transition-all duration-300"
-                                            style={{
-                                                width: hasTasks
-                                                    ? `${item.completionRate}%`
-                                                    : "0%",
-                                                backgroundColor: color,
-                                            }}
-                                        />
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
-            </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+            ) : (
+                <HistoricalEffectivenessSection
+                    tasks={tasks}
+                    logs={logs}
+                    timeframe={timeframe}
+                    onToggleLogForDate={onToggleLogForDate}
+                />
+            )}
         </section>
     );
 }

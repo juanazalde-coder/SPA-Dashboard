@@ -182,7 +182,6 @@ export function TaskItem({
     const currentCategory = task.category || DEFAULT_CATEGORIES[0];
     const currentPriority = task.priority || TASK_PRIORITY.MEDIUM;
     const currentRepeat = task.repeat || REPEAT_FREQUENCY.NONE;
-    const priorityDot = getPriorityDot(currentPriority, isDone);
 
     const hasOpenPopover = Boolean(activePopoverField);
 
@@ -195,10 +194,12 @@ export function TaskItem({
     );
     const [validationError, setValidationError] = useState("");
     const [isSaving, setIsSaving] = useState(false);
+    const [isCompletingFeedback, setIsCompletingFeedback] = useState(false);
 
     const formRef = useRef(null);
     const editTitleRef = useRef(null);
     const editTriggerRef = useRef(null);
+    const completeTimerRef = useRef(null);
     const isSubmittingRef = useRef(false);
     const wasEditingRef = useRef(false);
     const commitSaveRef = useRef(null);
@@ -218,6 +219,14 @@ export function TaskItem({
         repeat,
         scheduledTime,
     };
+
+    useEffect(() => {
+        return () => {
+            if (completeTimerRef.current) {
+                clearTimeout(completeTimerRef.current);
+            }
+        };
+    }, []);
 
     useEffect(() => {
         if (isEditing && !wasEditingRef.current) {
@@ -318,6 +327,21 @@ export function TaskItem({
         await onUpdateTask(task.id, { [field]: nextValue });
     }
 
+    function handleToggleClick() {
+        if (isDone) {
+            onToggleTask(task.id);
+            return;
+        }
+
+        if (isCompletingFeedback) return;
+
+        setIsCompletingFeedback(true);
+        completeTimerRef.current = setTimeout(() => {
+            setIsCompletingFeedback(false);
+            onToggleTask(task.id);
+        }, 240);
+    }
+
     async function commitSave({ restoreFocus = false } = {}) {
         if (isSubmittingRef.current || isSaving) return;
 
@@ -403,9 +427,17 @@ export function TaskItem({
         commitSave({ restoreFocus: true });
     }
 
-    const circleClass = isDone
-        ? "bg-white border-white text-zinc-950"
-        : "border-white/75 bg-white/[0.04] hover:border-white hover:bg-white/[0.12]";
+    const visuallyCompleted = isDone || isCompletingFeedback;
+
+    const circleClass = isCompletingFeedback
+        ? "bg-emerald-400 border-emerald-300 text-zinc-950 scale-120 ring-4 ring-emerald-400/40"
+        : isDone
+          ? "bg-white border-white text-zinc-950"
+          : "border-white/75 bg-white/4 hover:border-white hover:bg-white/12";
+
+    const rowFeedbackClass = isCompletingFeedback
+        ? "border-emerald-400/40 bg-emerald-500/8 opacity-85"
+        : "";
 
     const categoryOptions = DEFAULT_CATEGORIES.includes(currentCategory)
         ? DEFAULT_CATEGORIES
@@ -571,7 +603,7 @@ export function TaskItem({
 
     return (
         <li
-            className={`animate-task-in group glass-surface rounded-2xl px-4 py-3.5 flex items-center justify-between gap-4 relative ${
+            className={`animate-task-in group glass-surface rounded-2xl px-4 py-3.5 flex items-center justify-between gap-4 relative transition-all duration-200 ${rowFeedbackClass} ${
                 hasOpenPopover ? "z-40" : "z-0 hover:-translate-y-0.5"
             }`}
         >
@@ -579,12 +611,12 @@ export function TaskItem({
                 <button
                     type="button"
                     role="checkbox"
-                    aria-checked={isDone}
+                    aria-checked={visuallyCompleted}
                     aria-label={`Mark "${task.title}" as ${isDone ? "pending" : "completed"}`}
-                    onClick={() => onToggleTask(task.id)}
+                    onClick={handleToggleClick}
                     className={`h-5 w-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all duration-200 active:scale-90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 ${circleClass}`}
                 >
-                    {isDone && (
+                    {visuallyCompleted && (
                         <svg
                             aria-hidden="true"
                             viewBox="0 0 12 12"
@@ -603,7 +635,7 @@ export function TaskItem({
                         onClick={handleStartEdit}
                         title="Click to edit task"
                         className={`text-sm sm:text-[15px] font-medium leading-snug wrap-break-word transition-colors cursor-text rounded-md -mx-1 px-1 hover:bg-white/4 ${
-                            isDone
+                            visuallyCompleted
                                 ? "line-through text-zinc-500"
                                 : "text-zinc-100"
                         }`}
@@ -622,7 +654,7 @@ export function TaskItem({
                             onSelect={(val) =>
                                 handleQuickFieldChange("category", val)
                             }
-                            triggerClassName="px-2.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 hover:border-white/20 text-zinc-200 font-medium"
+                            triggerClassName="px-2.5 py-0.5 rounded-full bg-white/6 hover:bg-white/11 border border-white/10 hover:border-white/20 text-zinc-200 font-medium"
                         />
 
                         <QuickFieldPopover
@@ -640,11 +672,11 @@ export function TaskItem({
                                     aria-hidden="true"
                                     className={`h-1.5 w-1.5 rounded-full shrink-0 ${getPriorityDot(
                                         prio,
-                                        isDone,
+                                        visuallyCompleted,
                                     )}`}
                                 />
                             )}
-                            triggerClassName="px-2.5 py-0.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] hover:border-white/20 text-zinc-300 hover:text-white"
+                            triggerClassName="px-2.5 py-0.5 rounded-full bg-white/4 hover:bg-white/10 border border-white/8 hover:border-white/20 text-zinc-300 hover:text-white"
                         />
 
                         <div className="sm:hidden">
@@ -666,7 +698,7 @@ export function TaskItem({
                                         ↻
                                     </span>
                                 )}
-                                triggerClassName="px-2.5 py-0.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] hover:border-white/20 text-zinc-300"
+                                triggerClassName="px-2.5 py-0.5 rounded-full bg-white/4 hover:bg-white/10 border border-white/8 hover:border-white/20 text-zinc-300"
                             />
                         </div>
 
@@ -697,7 +729,7 @@ export function TaskItem({
                                 ↻
                             </span>
                         )}
-                        triggerClassName="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] hover:border-white/20 text-zinc-300"
+                        triggerClassName="px-2.5 py-1 rounded-lg bg-white/4 hover:bg-white/10 border border-white/8 hover:border-white/20 text-zinc-300"
                     />
 
                     {task.scheduledTime && (

@@ -95,3 +95,80 @@ export function createCompletionLog(task, date = new Date()) {
         dateKey: getLocalDateKey(date),
     };
 }
+
+function getPeriodKeyForRepeat(dateKey, repeat) {
+    if (!dateKey) return null;
+
+    if (repeat === REPEAT_FREQUENCY.DAILY) {
+        return dateKey;
+    }
+
+    if (repeat === REPEAT_FREQUENCY.WEEKLY) {
+        const [year, month, day] = String(dateKey).split("-").map(Number);
+        const date = new Date(year, (month || 1) - 1, day || 1);
+        const dayOffset = (date.getDay() + 6) % 7;
+        date.setDate(date.getDate() - dayOffset);
+        return getLocalDateKey(date);
+    }
+
+    if (repeat === REPEAT_FREQUENCY.MONTHLY) {
+        return String(dateKey).slice(0, 7);
+    }
+
+    if (repeat === REPEAT_FREQUENCY.YEARLY) {
+        return String(dateKey).slice(0, 4);
+    }
+
+    return null;
+}
+
+export function resetExpiredRecurringTasks(tasks = [], now = new Date()) {
+    const todayKey = getLocalDateKey(now);
+    let changed = false;
+
+    const nextTasks = tasks.map((task) => {
+        if (
+            task.status !== TASK_STATUS.COMPLETED ||
+            !task.repeat ||
+            task.repeat === REPEAT_FREQUENCY.NONE
+        ) {
+            return task;
+        }
+
+        const completedKey = task.completedAt
+            ? getLocalDateKey(new Date(task.completedAt))
+            : null;
+
+        if (!completedKey) {
+            changed = true;
+            return {
+                ...task,
+                status: TASK_STATUS.PENDING,
+                completedAt: null,
+            };
+        }
+
+        const currentPeriod = getPeriodKeyForRepeat(todayKey, task.repeat);
+        const completedPeriod = getPeriodKeyForRepeat(
+            completedKey,
+            task.repeat,
+        );
+
+        if (
+            currentPeriod &&
+            completedPeriod &&
+            currentPeriod !== completedPeriod
+        ) {
+            changed = true;
+            return {
+                ...task,
+                status: TASK_STATUS.PENDING,
+                completedAt: null,
+            };
+        }
+
+        return task;
+    });
+
+    return { tasks: nextTasks, changed };
+}

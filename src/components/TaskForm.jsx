@@ -226,7 +226,7 @@ export function TaskForm({ onAddTask }) {
                     type="button"
                     onClick={handleClose}
                     disabled={isSubmitting}
-                    className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-400 hover:text-white hover:bg-white/6 transition-colors cursor-pointer"
                 >
                     Cancel
                 </button>

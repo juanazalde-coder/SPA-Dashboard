@@ -1,3 +1,4 @@
+// src/App.jsx
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { useTasks } from "./hooks/useTasks";
 import { MainLayout } from "./layouts/MainLayout";
@@ -12,6 +13,7 @@ export default function App() {
         error,
         addTask,
         toggleTask,
+        toggleLogForDate,
         updateTask,
         removeTask,
         clearLogs,
@@ -43,6 +45,7 @@ export default function App() {
                                 tasks={tasks}
                                 logs={logs}
                                 onClearLogs={clearLogs}
+                                onToggleLogForDate={toggleLogForDate}
                             />
                         }
                     />

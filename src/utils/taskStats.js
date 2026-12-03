@@ -1,3 +1,4 @@
+// src/utils/taskStats.js
 import {
     DEFAULT_CATEGORIES,
     REPEAT_FREQUENCY,
@@ -96,6 +97,368 @@ function buildPeriodKeysRange(startKey, endKey, frequency) {
     }
 
     return keys;
+}
+
+export function filterLogsByTimeframe(
+    logs = [],
+    timeframe = "all",
+    now = new Date(),
+) {
+    const safeLogs = Array.isArray(logs) ? logs : [];
+    const todayKey = getLocalDateKey(now);
+    const startKey = getTimeframeStartKey(timeframe, now);
+
+    return safeLogs.filter((log) => {
+        if (!log?.dateKey || log.dateKey > todayKey) return false;
+        if (timeframe === "today") return log.dateKey === todayKey;
+        if (startKey) return log.dateKey >= startKey;
+        return true;
+    });
+}
+
+function resolveDimensionKey(log, taskById, dimension) {
+    const task = log.taskId ? taskById.get(log.taskId) : null;
+    if (dimension === "category") {
+        return task?.category || log.category || DEFAULT_CATEGORIES[0];
+    }
+    return task?.priority || log.priority || TASK_PRIORITY.MEDIUM;
+}
+
+function resolveTaskTitle(log, taskById) {
+    const task = log.taskId ? taskById.get(log.taskId) : null;
+    return task?.title || log.taskTitle || log.title || "Untitled task";
+}
+
+function getTaskDimensionKey(task, dimension) {
+    if (dimension === "category") {
+        return task?.category || DEFAULT_CATEGORIES[0];
+    }
+    return task?.priority || TASK_PRIORITY.MEDIUM;
+}
+
+export function buildWeeklyEffectiveness(
+    tasks = [],
+    logs = [],
+    dimension = "priority",
+    now = new Date(),
+) {
+    const safeTasks = Array.isArray(tasks) ? tasks : [];
+    const taskById = new Map(safeTasks.map((t) => [t.id, t]));
+    const weekLogs = filterLogsByTimeframe(logs, "week", now);
+    const mondayKey = getLocalDateKey(getStartOfCurrentWeek(now));
+    const todayKey = getLocalDateKey(now);
+
+    const baseKeys =
+        dimension === "category"
+            ? DEFAULT_CATEGORIES
+            : Object.values(TASK_PRIORITY);
+
+    const keysSet = new Set([
+        ...baseKeys,
+        ...safeTasks.map((t) => t?.[dimension]).filter(Boolean),
+    ]);
+
+    const days = Array.from({ length: 7 }, (_, idx) => {
+        const dateKey = addDaysToDateKey(mondayKey, idx);
+        const dateObj = parseDateKeyToLocalDate(dateKey);
+        const label = dateObj.toLocaleDateString(undefined, {
+            weekday: "short",
+        });
+
+        return {
+            dateKey,
+            label,
+            total: 0,
+            byKey: {},
+            entriesByKey: {},
+            missedByKey: {},
+        };
+    });
+
+    const dayMap = new Map(days.map((d) => [d.dateKey, d]));
+    const completedTaskIdsByDay = new Map(
+        days.map((d) => [d.dateKey, new Set()]),
+    );
+
+    for (let i = 0; i < weekLogs.length; i += 1) {
+        const log = weekLogs[i];
+        const day = dayMap.get(log.dateKey);
+        if (!day) continue;
+
+        const dimKey = resolveDimensionKey(log, taskById, dimension);
+        const linkedTask = log.taskId ? taskById.get(log.taskId) : null;
+        const title = resolveTaskTitle(log, taskById);
+
+        keysSet.add(dimKey);
+        day.total += 1;
+        day.byKey[dimKey] = (day.byKey[dimKey] || 0) + 1;
+
+        if (log.taskId) {
+            completedTaskIdsByDay.get(log.dateKey)?.add(log.taskId);
+        }
+
+        if (!day.entriesByKey[dimKey]) {
+            day.entriesByKey[dimKey] = [];
+        }
+        day.entriesByKey[dimKey].push({
+            id:
+                log.id ??
+                `${log.taskId || title}-${log.dateKey}-${dimKey}-${i}`,
+            taskId: log.taskId ?? null,
+            title,
+            repeat: linkedTask?.repeat || null,
+            dateKey: log.dateKey,
+        });
+    }
+
+    const keys = Array.from(keysSet);
+    const avgPerDay =
+        days.length > 0
+            ? Number((weekLogs.length / days.length).toFixed(1))
+            : 0;
+
+    for (const day of days) {
+        const normalizedCounts = {};
+        const normalizedEntries = {};
+        const normalizedMissed = {};
+        const doneIdsOnDay =
+            completedTaskIdsByDay.get(day.dateKey) || new Set();
+
+        for (const k of keys) {
+            normalizedCounts[k] = day.byKey[k] || 0;
+            normalizedEntries[k] = day.entriesByKey[k] || [];
+            normalizedMissed[k] = [];
+        }
+
+        if (day.dateKey <= todayKey) {
+            for (const task of safeTasks) {
+                const createdKey = task.createdAt
+                    ? getLocalDateKey(new Date(task.createdAt))
+                    : todayKey;
+
+                if (createdKey > day.dateKey) continue;
+                if (task.id && doneIdsOnDay.has(task.id)) continue;
+
+                const isCompletedOneOff =
+                    !task.repeat && task.status === TASK_STATUS.COMPLETED;
+                if (isCompletedOneOff) continue;
+
+                const dimKey = getTaskDimensionKey(task, dimension);
+                if (!normalizedMissed[dimKey]) {
+                    normalizedMissed[dimKey] = [];
+                }
+                normalizedMissed[dimKey].push({
+                    id: `missed-${task.id ?? task.title}-${day.dateKey}`,
+                    taskId: task.id ?? null,
+                    title: task.title || "Untitled task",
+                    repeat: task.repeat || null,
+                    dateKey: day.dateKey,
+                });
+            }
+        }
+
+        day.byKey = normalizedCounts;
+        day.entriesByKey = normalizedEntries;
+        day.missedByKey = normalizedMissed;
+        day.vsAverage = Number((day.total - avgPerDay).toFixed(1));
+    }
+
+    const maxDayTotal = days.reduce((acc, d) => Math.max(acc, d.total), 0);
+
+    return {
+        keys,
+        days,
+        maxDayTotal,
+        avgPerDay,
+        totalCompletions: weekLogs.length,
+    };
+}
+
+export function buildPeriodBreakdownWithTasks(
+    tasks = [],
+    logs = [],
+    timeframe = "month",
+    dimension = "priority",
+    now = new Date(),
+) {
+    const safeTasks = Array.isArray(tasks) ? tasks : [];
+    const safeLogs = Array.isArray(logs) ? logs : [];
+    const taskById = new Map(safeTasks.map((t) => [t.id, t]));
+    const periodLogs = filterLogsByTimeframe(logs, timeframe, now);
+    const todayKey = getLocalDateKey(now);
+    const timeframeStartKey = getTimeframeStartKey(timeframe, now);
+
+    const trackedFrequencies = new Set([
+        REPEAT_FREQUENCY.DAILY,
+        REPEAT_FREQUENCY.WEEKLY,
+        REPEAT_FREQUENCY.MONTHLY,
+    ]);
+
+    const baseKeys =
+        dimension === "category"
+            ? DEFAULT_CATEGORIES
+            : Object.values(TASK_PRIORITY);
+
+    const allKeys = Array.from(
+        new Set([
+            ...baseKeys,
+            ...safeTasks.map((t) => t?.[dimension]).filter(Boolean),
+            ...periodLogs.map((l) =>
+                resolveDimensionKey(l, taskById, dimension),
+            ),
+        ]),
+    );
+
+    const groupsMap = new Map(
+        allKeys.map((key) => [
+            key,
+            {
+                key,
+                totalCompletions: 0,
+                taskMap: new Map(),
+            },
+        ]),
+    );
+
+    // Registrar tareas conocidas y calcular completadas / falladas / % éxito en el período
+    for (const task of safeTasks) {
+        const dimKey = getTaskDimensionKey(task, dimension);
+        const group = groupsMap.get(dimKey);
+        if (!group) continue;
+
+        const taskKey = String(task.id ?? task.title);
+        const createdKey = task.createdAt
+            ? getLocalDateKey(new Date(task.createdAt))
+            : todayKey;
+
+        const effectiveStartKey = timeframeStartKey
+            ? timeframeStartKey > createdKey
+                ? timeframeStartKey
+                : createdKey
+            : createdKey;
+
+        const taskLogsInRange = periodLogs.filter(
+            (log) =>
+                (task.id && log.taskId === task.id) ||
+                (!task.id && resolveTaskTitle(log, taskById) === task.title),
+        );
+
+        let completed = 0;
+        let missed = 0;
+        let successRate = 0;
+
+        if (trackedFrequencies.has(task.repeat)) {
+            const eligiblePeriodsList = buildPeriodKeysRange(
+                effectiveStartKey,
+                todayKey,
+                task.repeat,
+            );
+            const eligibleSet = new Set(eligiblePeriodsList);
+            const completedPeriodsSet = new Set();
+
+            for (const log of taskLogsInRange) {
+                if (log.dateKey < effectiveStartKey || log.dateKey > todayKey)
+                    continue;
+                const periodKey = getPeriodKeyForDateKey(
+                    log.dateKey,
+                    task.repeat,
+                );
+                if (periodKey && eligibleSet.has(periodKey)) {
+                    completedPeriodsSet.add(periodKey);
+                }
+            }
+
+            completed = completedPeriodsSet.size;
+            missed = Math.max(0, eligiblePeriodsList.length - completed);
+            successRate =
+                eligiblePeriodsList.length > 0
+                    ? Math.round((completed / eligiblePeriodsList.length) * 100)
+                    : 0;
+        } else {
+            const doneCount = taskLogsInRange.length;
+            const isAlreadyCompletedOverall =
+                task.status === TASK_STATUS.COMPLETED;
+
+            if (doneCount > 0) {
+                completed = doneCount;
+                missed = 0;
+                successRate = 100;
+            } else if (createdKey <= todayKey && !isAlreadyCompletedOverall) {
+                completed = 0;
+                missed = 1;
+                successRate = 0;
+            } else {
+                completed = isAlreadyCompletedOverall ? 1 : 0;
+                missed = 0;
+                successRate = isAlreadyCompletedOverall ? 100 : 0;
+            }
+        }
+
+        group.taskMap.set(taskKey, {
+            id: task.id ?? taskKey,
+            title: task.title || "Untitled task",
+            repeat: task.repeat || "one-off",
+            completed,
+            missed,
+            successRate,
+        });
+    }
+
+    // Sumar completions del período por grupo y contemplar logs huérfanos
+    for (const log of periodLogs) {
+        const dimKey = resolveDimensionKey(log, taskById, dimension);
+        const group = groupsMap.get(dimKey);
+        if (!group) continue;
+
+        group.totalCompletions += 1;
+
+        const linkedTask = log.taskId ? taskById.get(log.taskId) : null;
+        if (!linkedTask) {
+            const title = resolveTaskTitle(log, taskById);
+            const taskKey = String(log.taskId ?? title);
+            if (!group.taskMap.has(taskKey)) {
+                group.taskMap.set(taskKey, {
+                    id: taskKey,
+                    title,
+                    repeat: log.repeat || "one-off",
+                    completed: 1,
+                    missed: 0,
+                    successRate: 100,
+                });
+            }
+        }
+    }
+
+    const totalAll = Array.from(groupsMap.values()).reduce(
+        (acc, g) => acc + g.totalCompletions,
+        0,
+    );
+
+    const groups = Array.from(groupsMap.values())
+        .map((group) => {
+            const tasksList = Array.from(group.taskMap.values()).sort(
+                (a, b) =>
+                    b.successRate - a.successRate ||
+                    b.completed - a.completed ||
+                    a.title.localeCompare(b.title),
+            );
+
+            return {
+                key: group.key,
+                totalCompletions: group.totalCompletions,
+                sharePercent:
+                    totalAll > 0
+                        ? Math.round((group.totalCompletions / totalAll) * 100)
+                        : 0,
+                tasks: tasksList,
+            };
+        })
+        .sort((a, b) => b.totalCompletions - a.totalCompletions);
+
+    return {
+        totalCompletions: totalAll,
+        groups,
+    };
 }
 
 export function calculateHabitConsistency(

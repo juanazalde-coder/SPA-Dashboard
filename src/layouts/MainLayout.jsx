@@ -25,7 +25,7 @@ export function MainLayout() {
                     <div className="flex items-center gap-3.5">
                         <div
                             aria-hidden="true"
-                            className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-400/25 to-emerald-400/20 border border-white/15 shadow-[0_0_20px_rgba(99,102,241,0.25)] flex items-center justify-center text-xs font-bold tracking-tight text-white"
+                            className="h-9 w-9 rounded-xl bg-linear-to-br from-indigo-400/25 to-emerald-400/20 border border-white/15 shadow-[0_0_20px_rgba(99,102,241,0.25)] flex items-center justify-center text-xs font-bold tracking-tight text-white"
                         >
                             S/
                         </div>

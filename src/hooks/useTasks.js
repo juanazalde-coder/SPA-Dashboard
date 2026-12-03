@@ -1,3 +1,4 @@
+// src/hooks/useTasks.js
 import { useEffect, useState } from "react";
 import { TASK_STATUS } from "../constants/taskConstants";
 import {
@@ -12,6 +13,7 @@ import {
     deleteTask,
     editTask,
     getLocalDateKey,
+    resetExpiredRecurringTasks,
     toggleTaskStatus,
 } from "../utils/taskHelpers";
 
@@ -34,9 +36,16 @@ export function useTasks() {
                     loadCompletionLogs(),
                 ]);
 
+                const { tasks: normalizedTasks, changed } =
+                    resetExpiredRecurringTasks(storedTasks);
+
                 if (!isMounted) return;
-                setTasks(storedTasks);
+                setTasks(normalizedTasks);
                 setLogs(storedLogs);
+
+                if (changed) {
+                    await saveTasks(normalizedTasks);
+                }
             } catch (err) {
                 if (!isMounted) return;
                 setError("Failed to load tasks or history.");
@@ -51,6 +60,36 @@ export function useTasks() {
         return () => {
             isMounted = false;
         };
+    }, []);
+
+    useEffect(() => {
+        function handleVisibilityChange() {
+            if (document.visibilityState !== "visible") return;
+
+            setTasks((prevTasks) => {
+                const { tasks: normalizedTasks, changed } =
+                    resetExpiredRecurringTasks(prevTasks);
+
+                if (changed) {
+                    saveTasks(normalizedTasks).catch((err) => {
+                        console.error(
+                            "Failed to save reset recurring tasks:",
+                            err,
+                        );
+                    });
+                    return normalizedTasks;
+                }
+
+                return prevTasks;
+            });
+        }
+
+        document.addEventListener("visibilitychange", handleVisibilityChange);
+        return () =>
+            document.removeEventListener(
+                "visibilitychange",
+                handleVisibilityChange,
+            );
     }, []);
 
     async function addTask(taskInput) {
@@ -133,6 +172,68 @@ export function useTasks() {
         }
     }
 
+    async function toggleLogForDate(taskId, targetDateKey) {
+        if (!taskId || !targetDateKey) return;
+
+        const todayKey = getLocalDateKey();
+        if (targetDateKey > todayKey) return;
+
+        const targetTask = tasks.find((task) => task.id === taskId);
+        if (!targetTask) return;
+
+        if (targetTask.createdAt) {
+            const createdKey = getLocalDateKey(new Date(targetTask.createdAt));
+            if (targetDateKey < createdKey) return;
+        }
+
+        try {
+            setError(null);
+
+            const hasLogOnDate = logs.some(
+                (log) => log.taskId === taskId && log.dateKey === targetDateKey,
+            );
+
+            const updatedLogs = hasLogOnDate
+                ? logs.filter(
+                      (log) =>
+                          !(
+                              log.taskId === taskId &&
+                              log.dateKey === targetDateKey
+                          ),
+                  )
+                : [
+                      {
+                          ...createCompletionLog(targetTask),
+                          dateKey: targetDateKey,
+                      },
+                      ...logs,
+                  ];
+
+            setLogs(updatedLogs);
+
+            if (targetDateKey === todayKey) {
+                const shouldBeCompleted = !hasLogOnDate;
+                const isCurrentlyCompleted =
+                    targetTask.status === TASK_STATUS.COMPLETED;
+                const updatedTasks =
+                    shouldBeCompleted !== isCurrentlyCompleted
+                        ? toggleTaskStatus(tasks, taskId)
+                        : tasks;
+
+                setTasks(updatedTasks);
+                await Promise.all([
+                    saveTasks(updatedTasks),
+                    saveCompletionLogs(updatedLogs),
+                ]);
+            } else {
+                await saveCompletionLogs(updatedLogs);
+            }
+        } catch (err) {
+            setError(err.message || "Failed to update history log.");
+            console.error(err);
+        }
+    }
+
     async function removeTask(taskId) {
         try {
             setError(null);
@@ -164,6 +265,7 @@ export function useTasks() {
         error,
         addTask,
         toggleTask,
+        toggleLogForDate,
         updateTask,
         removeTask,
         clearLogs,
