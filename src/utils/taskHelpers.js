@@ -31,6 +31,30 @@ export function createTask({
     };
 }
 
+export function editTask(tasks, taskId, updatedFields) {
+    const cleanTitle =
+        typeof updatedFields.title === "string"
+            ? updatedFields.title.trim()
+            : undefined;
+
+    if (cleanTitle !== undefined && !cleanTitle) {
+        throw new Error("Task title cannot be empty.");
+    }
+
+    return tasks.map((task) => {
+        if (task.id !== taskId) {
+            return task;
+        }
+
+        return {
+            ...task,
+            ...updatedFields,
+            ...(cleanTitle !== undefined ? { title: cleanTitle } : {}),
+            updatedAt: new Date().toISOString(),
+        };
+    });
+}
+
 export function toggleTaskStatus(tasks, taskId) {
     return tasks.map((task) => {
         if (task.id !== taskId) {

@@ -1,7 +1,8 @@
 // src/components/AnalyticsSection.jsx
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { REPEAT_FREQUENCY } from "../constants/taskConstants";
-import { calculateTaskStats, filterLogsByTimeframe } from "../utils/taskStats";
+import { calculateTaskStats } from "../utils/taskStats";
+import { DonutChart } from "./DonutChart";
 
 const TIMEFRAME_OPTIONS = [
     { id: "today", label: "Today" },
@@ -10,234 +11,587 @@ const TIMEFRAME_OPTIONS = [
     { id: "all", label: "All Time" },
 ];
 
-const HABIT_FILTER_OPTIONS = [
-    { id: "all", label: "All" },
-    { id: REPEAT_FREQUENCY.DAILY, label: "Daily" },
-    { id: REPEAT_FREQUENCY.WEEKLY, label: "Weekly" },
-    { id: REPEAT_FREQUENCY.MONTHLY, label: "Monthly" },
+const INITIAL_HABITS_LIMIT = 5;
+
+const CATEGORY_COLORS = [
+    "#38bdf8", // sky-400
+    "#34d399", // emerald-400
+    "#a78bfa", // violet-400
+    "#fbbf24", // amber-400
+    "#f472b6", // pink-400
+    "#2dd4bf", // teal-400
+    "#fb923c", // orange-400
 ];
 
-export function AnalyticsSection({ tasks, logs }) {
-    const [timeframe, setTimeframe] = useState("all");
-    const [habitFilter, setHabitFilter] = useState("all");
+function getPriorityColor(priority) {
+    const normalized = String(priority || "").toLowerCase();
+    if (normalized === "mandatory" || normalized === "urgent") {
+        return "#f43f5e"; // rose-500
+    }
+    if (normalized === "high") {
+        return "#fb923c"; // orange-400
+    }
+    if (normalized === "low" || normalized === "optional") {
+        return "#38bdf8"; // sky-400
+    }
+    return "#fbbf24"; // amber-400 para medium
+}
 
-    const stats = calculateTaskStats(tasks, logs, timeframe);
-    const filteredLogs = filterLogsByTimeframe(logs, timeframe);
+export function AnalyticsSection({ tasks, logs, onClearLogs }) {
+    const [timeframe, setTimeframe] = useState("week");
+    const [onlyDailyHabits, setOnlyDailyHabits] = useState(true);
+    const [selectedCategory, setSelectedCategory] = useState("all");
+    const [selectedPriority, setSelectedPriority] = useState("all");
+    const [showAllHabits, setShowAllHabits] = useState(false);
+    const [confirmingClear, setConfirmingClear] = useState(false);
+    const [isClearing, setIsClearing] = useState(false);
 
-    const visibleHabits =
-        habitFilter === "all"
-            ? stats.habitConsistency
-            : stats.habitConsistency.filter(
-                  (habit) => habit.repeat === habitFilter,
-              );
-
-    const categoryEntries = Object.entries(stats.history.byCategory);
-    const maxCategoryCount = Math.max(
-        1,
-        ...categoryEntries.map(([, count]) => count),
+    const stats = useMemo(
+        () => calculateTaskStats(tasks, logs, timeframe),
+        [tasks, logs, timeframe],
     );
 
-    const priorityEntries = Object.entries(stats.history.byPriority);
+    const hasLogs = Array.isArray(logs) && logs.length > 0;
+
+    useEffect(() => {
+        if (!confirmingClear) return;
+
+        function handleKeyDown(e) {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                setConfirmingClear(false);
+            }
+        }
+
+        document.addEventListener("keydown", handleKeyDown);
+        return () => document.removeEventListener("keydown", handleKeyDown);
+    }, [confirmingClear]);
+
+    // Resetear expansión al cambiar filtros o período para mantener la vista limpia
+    useEffect(() => {
+        setShowAllHabits(false);
+    }, [timeframe, onlyDailyHabits, selectedCategory, selectedPriority]);
+
+    const baseHabits = useMemo(() => {
+        return onlyDailyHabits
+            ? stats.habitConsistency.filter(
+                  (habit) => habit.repeat === REPEAT_FREQUENCY.DAILY,
+              )
+            : stats.habitConsistency;
+    }, [stats.habitConsistency, onlyDailyHabits]);
+
+    const availableCategories = useMemo(() => {
+        const set = new Set(
+            baseHabits.map((habit) => habit.category).filter(Boolean),
+        );
+        return Array.from(set);
+    }, [baseHabits]);
+
+    const availablePriorities = useMemo(() => {
+        const set = new Set(
+            baseHabits.map((habit) => habit.priority).filter(Boolean),
+        );
+        return Array.from(set);
+    }, [baseHabits]);
+
+    // Si se eligió una categoría o prioridad que ya no existe en la vista actual, volver a "all"
+    const activeCategory =
+        selectedCategory !== "all" &&
+        availableCategories.includes(selectedCategory)
+            ? selectedCategory
+            : "all";
+
+    const activePriority =
+        selectedPriority !== "all" &&
+        availablePriorities.includes(selectedPriority)
+            ? selectedPriority
+            : "all";
+
+    const filteredHabits = useMemo(() => {
+        return baseHabits.filter((habit) => {
+            const matchesCategory =
+                activeCategory === "all" || habit.category === activeCategory;
+            const matchesPriority =
+                activePriority === "all" || habit.priority === activePriority;
+            return matchesCategory && matchesPriority;
+        });
+    }, [baseHabits, activeCategory, activePriority]);
+
+    const hasActiveHabitFilters =
+        activeCategory !== "all" || activePriority !== "all";
+
+    const visibleHabits = showAllHabits
+        ? filteredHabits
+        : filteredHabits.slice(0, INITIAL_HABITS_LIMIT);
+
+    const hiddenHabitsCount = Math.max(
+        0,
+        filteredHabits.length - visibleHabits.length,
+    );
+
+    const priorityDonutItems = useMemo(
+        () =>
+            stats.priorityBreakdown.map((item) => ({
+                key: item.key,
+                label: item.key,
+                value: item.total,
+                color: getPriorityColor(item.key),
+            })),
+        [stats.priorityBreakdown],
+    );
+
+    const categoryDonutItems = useMemo(
+        () =>
+            stats.categoryBreakdown.map((item, idx) => ({
+                key: item.key,
+                label: item.key,
+                value: item.total,
+                color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length],
+            })),
+        [stats.categoryBreakdown],
+    );
+
+    async function handleConfirmClear() {
+        if (!onClearLogs || !hasLogs) {
+            setConfirmingClear(false);
+            return;
+        }
+
+        setIsClearing(true);
+        try {
+            await onClearLogs();
+            setConfirmingClear(false);
+        } finally {
+            setIsClearing(false);
+        }
+    }
+
+    function handleResetHabitFilters() {
+        setSelectedCategory("all");
+        setSelectedPriority("all");
+        setShowAllHabits(false);
+    }
 
     return (
         <section
             aria-labelledby="analytics-heading"
-            className="border-t border-border pt-8 space-y-6"
+            className="border-t border-white/10 pt-8 space-y-6"
         >
-            {/* Header + Timeframe Selector */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            {/* Header + Timeframe + Clear History */}
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div>
                     <h2
                         id="analytics-heading"
-                        className="text-lg font-semibold tracking-tight text-text-primary"
+                        className="text-lg font-semibold tracking-tight text-zinc-100"
                     >
-                        Analytics &amp; Completion History
+                        Analytics
                     </h2>
-                    <p className="text-xs text-text-secondary">
-                        Historical metrics preserved across deleted and
-                        recurring tasks
+                    <p className="text-xs text-zinc-400">
+                        Task progress, distribution, and daily habit consistency
                     </p>
                 </div>
 
-                <div
-                    role="group"
-                    aria-label="Filter analytics by timeframe"
-                    className="inline-flex rounded-lg bg-surface border border-border p-1"
-                >
-                    {TIMEFRAME_OPTIONS.map((option) => {
-                        const isActive = timeframe === option.id;
-                        return (
-                            <button
-                                key={option.id}
-                                type="button"
-                                aria-pressed={isActive}
-                                onClick={() => setTimeframe(option.id)}
-                                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                                    isActive
-                                        ? "bg-accent text-accent-contrast"
-                                        : "text-text-secondary hover:text-text-primary"
-                                }`}
-                            >
-                                {option.label}
-                            </button>
-                        );
-                    })}
-                </div>
-            </div>
-
-            {/* Period Summary + Streaks */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="bg-surface border border-border rounded-lg p-4">
-                    <p className="text-xs uppercase tracking-wider text-text-secondary">
-                        Completions
-                    </p>
-                    <p className="text-2xl font-semibold mt-1 text-success">
-                        {stats.history.completedCount}
-                    </p>
-                    <p className="text-xs text-text-muted mt-1">
-                        Avg: {stats.history.dailyAverage}/day
-                    </p>
-                </div>
-
-                <div className="bg-surface border border-border rounded-lg p-4">
-                    <p className="text-xs uppercase tracking-wider text-text-secondary">
-                        Current Streak
-                    </p>
-                    <p className="text-2xl font-semibold mt-1 text-text-primary">
-                        {stats.history.streaks.currentStreak}d
-                    </p>
-                    <p className="text-xs text-text-muted mt-1">
-                        Best: {stats.history.streaks.bestStreak}d
-                    </p>
-                </div>
-
-                <div className="bg-surface border border-border rounded-lg p-4">
-                    <p className="text-xs uppercase tracking-wider text-text-secondary">
-                        Best Day
-                    </p>
-                    <p className="text-lg font-semibold mt-1 text-text-primary font-mono">
-                        {stats.history.bestDay
-                            ? stats.history.bestDay.dateKey
-                            : "—"}
-                    </p>
-                    <p className="text-xs text-text-muted mt-1">
-                        {stats.history.bestDay
-                            ? `${stats.history.bestDay.count} completed`
-                            : "No data"}
-                    </p>
-                </div>
-
-                <div className="bg-surface border border-border rounded-lg p-4">
-                    <p className="text-xs uppercase tracking-wider text-text-secondary">
-                        Active Pending
-                    </p>
-                    <p className="text-2xl font-semibold mt-1 text-warning">
-                        {stats.pending}
-                    </p>
-                    <p className="text-xs text-text-muted mt-1">
-                        Recurring: {stats.recurring.recurring}
-                    </p>
-                </div>
-            </div>
-
-            {/* Habit Consistency (Daily / Weekly / Monthly) */}
-            <div className="bg-surface border border-border rounded-lg p-4 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <h3 className="text-xs uppercase tracking-wider text-text-secondary">
-                        Habit Consistency (Lowest Rate First)
-                    </h3>
-
+                <div className="flex flex-wrap items-center gap-2.5">
                     <div
                         role="group"
-                        aria-label="Filter habits by frequency"
-                        className="inline-flex rounded-md bg-canvas border border-border p-0.5 self-start sm:self-auto"
+                        aria-label="Filter analytics by timeframe"
+                        className="inline-flex rounded-xl bg-black/35 border border-white/10 p-1"
                     >
-                        {HABIT_FILTER_OPTIONS.map((opt) => {
-                            const active = habitFilter === opt.id;
+                        {TIMEFRAME_OPTIONS.map((option) => {
+                            const isActive = timeframe === option.id;
                             return (
                                 <button
-                                    key={opt.id}
+                                    key={option.id}
                                     type="button"
-                                    aria-pressed={active}
-                                    onClick={() => setHabitFilter(opt.id)}
-                                    className={`px-2 py-0.5 text-xs rounded transition-colors cursor-pointer ${
-                                        active
-                                            ? "bg-accent text-accent-contrast"
-                                            : "text-text-secondary hover:text-text-primary"
+                                    aria-pressed={isActive}
+                                    onClick={() => setTimeframe(option.id)}
+                                    className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
+                                        isActive
+                                            ? "bg-white text-zinc-950"
+                                            : "text-zinc-400 hover:text-zinc-100"
                                     }`}
                                 >
-                                    {opt.label}
+                                    {option.label}
                                 </button>
                             );
                         })}
                     </div>
+
+                    {onClearLogs &&
+                        (!confirmingClear ? (
+                            <button
+                                type="button"
+                                disabled={!hasLogs || isClearing}
+                                onClick={() => setConfirmingClear(true)}
+                                className="px-3 py-1.5 rounded-xl text-xs font-medium border border-rose-400/25 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+                            >
+                                Clear History
+                            </button>
+                        ) : (
+                            <div className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-950 border border-rose-400/30 p-1">
+                                <button
+                                    type="button"
+                                    disabled={isClearing}
+                                    onClick={() => setConfirmingClear(false)}
+                                    className="px-2.5 py-1 text-xs font-medium rounded-lg text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isClearing}
+                                    onClick={handleConfirmClear}
+                                    className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-rose-500 text-white hover:bg-rose-400 disabled:opacity-50 transition-colors cursor-pointer"
+                                >
+                                    {isClearing ? "Clearing..." : "Confirm"}
+                                </button>
+                            </div>
+                        ))}
+                </div>
+            </div>
+
+            {/* 1. Current Task Snapshot */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                <div className="glass-surface rounded-2xl p-4 border border-white/10">
+                    <p className="text-[11px] uppercase tracking-wider text-zinc-400">
+                        Total Tasks
+                    </p>
+                    <p className="text-2xl font-semibold mt-1 text-zinc-100">
+                        {stats.total}
+                    </p>
+                    <p className="text-xs text-zinc-500 mt-1">
+                        In current list
+                    </p>
                 </div>
 
-                {visibleHabits.length === 0 ? (
-                    <p className="text-sm text-text-muted py-3 text-center">
-                        No recurring habits found for this filter.
+                <div className="glass-surface rounded-2xl p-4 border border-white/10">
+                    <p className="text-[11px] uppercase tracking-wider text-zinc-400">
+                        Completed
                     </p>
-                ) : (
-                    <ul className="divide-y divide-border">
-                        {visibleHabits.map((habit) => (
-                            <li
-                                key={habit.taskId}
-                                className="py-2.5 flex items-center justify-between gap-4 text-sm"
-                            >
-                                <div className="min-w-0">
-                                    <p className="text-text-primary font-medium truncate">
-                                        {habit.title}
-                                    </p>
-                                    <p className="text-xs text-text-secondary">
-                                        <span className="capitalize">
-                                            {habit.repeat}
-                                        </span>{" "}
-                                        • {habit.category} • Done:{" "}
-                                        {habit.completedPeriods}
-                                        {habit.unitLabel} • Missed:{" "}
-                                        {habit.missedPeriods}
-                                        {habit.unitLabel} /{" "}
-                                        {habit.eligiblePeriods}
-                                        {habit.unitLabel}
-                                    </p>
-                                </div>
+                    <p className="text-2xl font-semibold mt-1 text-emerald-400">
+                        {stats.completed}
+                    </p>
+                    <p className="text-xs text-zinc-500 mt-1">Tasks done</p>
+                </div>
 
-                                <span className="text-xs font-mono px-2 py-1 rounded bg-canvas border border-border text-text-primary shrink-0">
-                                    {habit.completionRate}%
+                <div className="glass-surface rounded-2xl p-4 border border-white/10">
+                    <p className="text-[11px] uppercase tracking-wider text-zinc-400">
+                        Remaining
+                    </p>
+                    <p className="text-2xl font-semibold mt-1 text-amber-400">
+                        {stats.pending}
+                    </p>
+                    <p className="text-xs text-zinc-500 mt-1">Still to do</p>
+                </div>
+
+                <div className="glass-surface rounded-2xl p-4 border border-white/10">
+                    <p className="text-[11px] uppercase tracking-wider text-zinc-400">
+                        Completion Rate
+                    </p>
+                    <p className="text-2xl font-semibold mt-1 text-zinc-100">
+                        {stats.completionRate}%
+                    </p>
+                    <div className="mt-2 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                            className="h-full bg-emerald-400 transition-all duration-300"
+                            style={{ width: `${stats.completionRate}%` }}
+                        />
+                    </div>
+                </div>
+            </div>
+
+            {/* 2. Habit Compliance (Done vs Missed) with Category & Priority Filters */}
+            <div className="glass-surface rounded-2xl p-4 sm:p-5 border border-white/10 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                    <div>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                            {onlyDailyHabits
+                                ? "Daily Habits Compliance"
+                                : "Recurring Habits Compliance"}
+                        </h3>
+                        <p className="text-xs text-zinc-400 mt-0.5">
+                            Showing {visibleHabits.length} of{" "}
+                            {filteredHabits.length} matching habits
+                        </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        <label
+                            className="sr-only"
+                            htmlFor="habit-category-filter"
+                        >
+                            Filter habits by category
+                        </label>
+                        <select
+                            id="habit-category-filter"
+                            value={activeCategory}
+                            onChange={(e) =>
+                                setSelectedCategory(e.target.value)
+                            }
+                            className="px-2.5 py-1.5 rounded-xl text-xs bg-zinc-950/80 border border-white/10 text-zinc-200 focus:outline-none focus:border-white/25 cursor-pointer"
+                        >
+                            <option value="all">All categories</option>
+                            {availableCategories.map((category) => (
+                                <option key={category} value={category}>
+                                    {category}
+                                </option>
+                            ))}
+                        </select>
+
+                        <label
+                            className="sr-only"
+                            htmlFor="habit-priority-filter"
+                        >
+                            Filter habits by priority
+                        </label>
+                        <select
+                            id="habit-priority-filter"
+                            value={activePriority}
+                            onChange={(e) =>
+                                setSelectedPriority(e.target.value)
+                            }
+                            className="px-2.5 py-1.5 rounded-xl text-xs bg-zinc-950/80 border border-white/10 text-zinc-200 focus:outline-none focus:border-white/25 capitalize cursor-pointer"
+                        >
+                            <option value="all">All priorities</option>
+                            {availablePriorities.map((priority) => (
+                                <option key={priority} value={priority}>
+                                    {priority}
+                                </option>
+                            ))}
+                        </select>
+
+                        {hasActiveHabitFilters && (
+                            <button
+                                type="button"
+                                onClick={handleResetHabitFilters}
+                                className="px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-400 hover:text-zinc-100 bg-white/3 hover:bg-white/8 border border-white/10 transition-colors cursor-pointer"
+                            >
+                                Reset
+                            </button>
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={() => setOnlyDailyHabits((prev) => !prev)}
+                            className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/6 hover:bg-white/10 border border-white/10 text-zinc-200 transition-colors cursor-pointer"
+                        >
+                            {onlyDailyHabits
+                                ? "Show all frequencies"
+                                : "Daily only"}
+                        </button>
+                    </div>
+                </div>
+
+                {filteredHabits.length === 0 ? (
+                    <div className="py-6 text-center space-y-2">
+                        <p className="text-sm text-zinc-400">
+                            {hasActiveHabitFilters
+                                ? "No habits match the selected category or priority filter."
+                                : onlyDailyHabits
+                                  ? "No daily habits yet. Create a task with Repeat set to Daily to track it here."
+                                  : "No recurring habits found for this view."}
+                        </p>
+                        {hasActiveHabitFilters && (
+                            <button
+                                type="button"
+                                onClick={handleResetHabitFilters}
+                                className="px-3 py-1 rounded-lg text-xs font-medium bg-white/10 text-zinc-200 hover:bg-white/15 transition-colors cursor-pointer"
+                            >
+                                Clear filters
+                            </button>
+                        )}
+                    </div>
+                ) : (
+                    <>
+                        <ul className="divide-y divide-white/10">
+                            {visibleHabits.map((habit) => {
+                                const doneCount = habit.completedPeriods;
+                                const missedCount = habit.missedPeriods;
+                                const totalPeriods = habit.eligiblePeriods;
+
+                                return (
+                                    <li
+                                        key={habit.taskId}
+                                        className="py-3 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                                    >
+                                        <div className="min-w-0 space-y-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <p className="text-sm font-medium text-zinc-100 truncate">
+                                                    {habit.title}
+                                                </p>
+                                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/6 border border-white/10 text-zinc-300 capitalize shrink-0">
+                                                    {habit.repeat}
+                                                </span>
+                                                {habit.category && (
+                                                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/4 border border-white/8 text-zinc-400 shrink-0">
+                                                        {habit.category}
+                                                    </span>
+                                                )}
+                                                {habit.priority && (
+                                                    <span className="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full bg-white/4 border border-white/8 text-zinc-400 capitalize shrink-0">
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className="h-1.5 w-1.5 rounded-full"
+                                                            style={{
+                                                                backgroundColor:
+                                                                    getPriorityColor(
+                                                                        habit.priority,
+                                                                    ),
+                                                            }}
+                                                        />
+                                                        {habit.priority}
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-3 text-xs">
+                                                <span className="text-emerald-400 font-medium">
+                                                    ✓ {doneCount} done
+                                                </span>
+                                                <span className="text-rose-300/90">
+                                                    ✕ {missedCount} missed
+                                                </span>
+                                                <span className="text-zinc-500">
+                                                    of {totalPeriods}{" "}
+                                                    {habit.repeat ===
+                                                    REPEAT_FREQUENCY.DAILY
+                                                        ? totalPeriods === 1
+                                                            ? "day"
+                                                            : "days"
+                                                        : habit.repeat ===
+                                                            REPEAT_FREQUENCY.WEEKLY
+                                                          ? totalPeriods === 1
+                                                              ? "week"
+                                                              : "weeks"
+                                                          : totalPeriods === 1
+                                                            ? "month"
+                                                            : "months"}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex items-center gap-3 shrink-0">
+                                            <div className="w-24 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                                                <div
+                                                    className="h-full bg-emerald-400 transition-all duration-300"
+                                                    style={{
+                                                        width: `${habit.completionRate}%`,
+                                                    }}
+                                                />
+                                            </div>
+                                            <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-zinc-100 min-w-13 text-center">
+                                                {habit.completionRate}%
+                                            </span>
+                                        </div>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+
+                        {filteredHabits.length > INITIAL_HABITS_LIMIT && (
+                            <div className="pt-2 flex items-center justify-between border-t border-white/6">
+                                <span className="text-xs text-zinc-500">
+                                    {showAllHabits
+                                        ? `All ${filteredHabits.length} habits displayed`
+                                        : `${hiddenHabitsCount} more habits hidden`}
                                 </span>
-                            </li>
-                        ))}
-                    </ul>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setShowAllHabits((prev) => !prev)
+                                    }
+                                    className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/6 hover:bg-white/10 border border-white/10 text-zinc-200 transition-colors cursor-pointer"
+                                >
+                                    {showAllHabits
+                                        ? "Show less"
+                                        : `Show all (${filteredHabits.length})`}
+                                </button>
+                            </div>
+                        )}
+                    </>
                 )}
             </div>
 
-            {/* Category & Priority Breakdown */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-surface border border-border rounded-lg p-4 space-y-3">
-                    <h3 className="text-xs uppercase tracking-wider text-text-secondary">
-                        Completed by Category
-                    </h3>
+            {/* 3. Distribution Donuts (Priority & Category) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <DonutChart
+                    title="Tasks by Priority"
+                    subtitle="Share of current tasks across priority levels"
+                    items={priorityDonutItems}
+                    centerLabel="Tasks"
+                />
 
-                    <div className="space-y-2.5">
-                        {categoryEntries.map(([category, count]) => {
-                            const widthPercent = Math.round(
-                                (count / maxCategoryCount) * 100,
-                            );
+                <DonutChart
+                    title="Tasks by Category"
+                    subtitle="Share of current tasks across categories"
+                    items={categoryDonutItems}
+                    centerLabel="Tasks"
+                />
+            </div>
+
+            {/* 4. Completion Rate by Priority */}
+            <div className="glass-surface rounded-2xl p-4 sm:p-5 border border-white/10 space-y-4">
+                <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                        Completion Rate by Priority
+                    </h3>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                        Percentage of tasks finished within each priority level
+                    </p>
+                </div>
+
+                {stats.total === 0 ? (
+                    <p className="text-sm text-zinc-400 py-4 text-center">
+                        Add tasks to see completion rates by priority.
+                    </p>
+                ) : (
+                    <div className="space-y-3.5">
+                        {stats.priorityBreakdown.map((item) => {
+                            const color = getPriorityColor(item.key);
+                            const hasTasks = item.total > 0;
+
                             return (
-                                <div key={category} className="space-y-1">
-                                    <div className="flex justify-between text-xs">
-                                        <span className="text-text-primary">
-                                            {category}
+                                <div key={item.key} className="space-y-1.5">
+                                    <div className="flex items-center justify-between gap-2 text-xs">
+                                        <span className="inline-flex items-center gap-2 font-medium text-zinc-200 capitalize">
+                                            <span
+                                                aria-hidden="true"
+                                                className="h-2 w-2 rounded-full"
+                                                style={{
+                                                    backgroundColor: color,
+                                                }}
+                                            />
+                                            {item.key}
                                         </span>
-                                        <span className="text-text-secondary font-mono">
-                                            {count}
+
+                                        <span className="font-mono text-zinc-300">
+                                            {hasTasks ? (
+                                                <>
+                                                    <span className="text-zinc-400 mr-2">
+                                                        {item.completed}/
+                                                        {item.total} done
+                                                    </span>
+                                                    <span className="text-zinc-100 font-semibold">
+                                                        {item.completionRate}%
+                                                    </span>
+                                                </>
+                                            ) : (
+                                                <span className="text-zinc-500">
+                                                    No tasks
+                                                </span>
+                                            )}
                                         </span>
                                     </div>
-                                    <div className="h-2 w-full bg-canvas rounded-full overflow-hidden border border-border-subtle">
+
+                                    <div className="h-2 w-full rounded-full bg-white/8 overflow-hidden">
                                         <div
-                                            className="h-full bg-success transition-all duration-300"
+                                            className="h-full rounded-full transition-all duration-300"
                                             style={{
-                                                width: `${widthPercent}%`,
+                                                width: hasTasks
+                                                    ? `${item.completionRate}%`
+                                                    : "0%",
+                                                backgroundColor: color,
                                             }}
                                         />
                                     </div>
@@ -245,158 +599,6 @@ export function AnalyticsSection({ tasks, logs }) {
                             );
                         })}
                     </div>
-                </div>
-
-                <div className="bg-surface border border-border rounded-lg p-4 space-y-3">
-                    <h3 className="text-xs uppercase tracking-wider text-text-secondary">
-                        Completed by Priority
-                    </h3>
-
-                    <ul className="space-y-2 text-sm">
-                        {priorityEntries.map(([priority, count]) => (
-                            <li
-                                key={priority}
-                                className="flex items-center justify-between py-1 border-b border-border-subtle last:border-b-0"
-                            >
-                                <span className="text-text-primary capitalize">
-                                    {priority}
-                                </span>
-                                <span className="font-mono text-xs text-text-secondary">
-                                    {count}
-                                </span>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            </div>
-
-            {/* Yearly Completed Log */}
-            <div className="bg-surface border border-border rounded-lg p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                    <h3 className="text-xs uppercase tracking-wider text-text-secondary">
-                        Yearly Completed Log ({stats.yearlyCompletions.length})
-                    </h3>
-                    <span className="text-xs text-text-muted">
-                        Annual milestones
-                    </span>
-                </div>
-
-                {stats.yearlyCompletions.length === 0 ? (
-                    <p className="text-sm text-text-muted py-3 text-center">
-                        No yearly tasks completed yet.
-                    </p>
-                ) : (
-                    <ul className="divide-y divide-border text-sm">
-                        {stats.yearlyCompletions.map((item) => (
-                            <li
-                                key={item.id}
-                                className="py-2 flex items-center justify-between gap-4"
-                            >
-                                <div className="min-w-0">
-                                    <p className="text-text-primary font-medium truncate">
-                                        {item.title}
-                                    </p>
-                                    <p className="text-xs text-text-secondary">
-                                        {item.category} • {item.priority}
-                                        {item.isDeleted
-                                            ? " • Deleted task"
-                                            : ""}
-                                    </p>
-                                </div>
-
-                                <div className="text-right shrink-0">
-                                    <span className="text-xs font-mono px-2 py-0.5 rounded bg-canvas border border-border text-text-primary">
-                                        {item.year}
-                                    </span>
-                                    <p className="text-xs text-text-muted mt-0.5">
-                                        {item.dateKey}
-                                    </p>
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </div>
-
-            {/* Archived / Deleted Tasks History */}
-            {stats.archivedHistory.length > 0 && (
-                <div className="bg-surface border border-border rounded-lg p-4 space-y-3">
-                    <h3 className="text-xs uppercase tracking-wider text-text-secondary">
-                        Deleted Tasks Historical Summary (
-                        {stats.archivedHistory.length})
-                    </h3>
-
-                    <ul className="divide-y divide-border text-sm">
-                        {stats.archivedHistory.map((item) => (
-                            <li
-                                key={item.taskId}
-                                className="py-2 flex items-center justify-between gap-4"
-                            >
-                                <div className="min-w-0">
-                                    <p className="text-text-primary truncate">
-                                        {item.title}
-                                    </p>
-                                    <p className="text-xs text-text-secondary">
-                                        {item.category} • Last done:{" "}
-                                        {item.lastCompletedDate || "—"}
-                                    </p>
-                                </div>
-                                <span className="text-xs font-mono text-text-secondary shrink-0">
-                                    {item.totalCompletions} total
-                                </span>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-
-            {/* Activity Log */}
-            <div className="bg-surface border border-border rounded-lg p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                    <h3 className="text-xs uppercase tracking-wider text-text-secondary">
-                        Completion Log ({filteredLogs.length})
-                    </h3>
-                </div>
-
-                {filteredLogs.length === 0 ? (
-                    <p className="text-sm text-text-muted py-4 text-center">
-                        No completed tasks recorded for this period.
-                    </p>
-                ) : (
-                    <ul className="divide-y divide-border">
-                        {filteredLogs.map((log) => {
-                            const timeLabel = new Date(
-                                log.completedAt,
-                            ).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                            });
-                            return (
-                                <li
-                                    key={log.id}
-                                    className="py-2.5 flex items-center justify-between gap-4 text-sm"
-                                >
-                                    <div className="min-w-0">
-                                        <p className="text-text-primary font-medium truncate">
-                                            {log.taskTitle}
-                                        </p>
-                                        <p className="text-xs text-text-secondary">
-                                            {log.category} • {log.priority}
-                                        </p>
-                                    </div>
-
-                                    <div className="text-right shrink-0">
-                                        <p className="text-xs font-mono text-text-primary">
-                                            {log.dateKey}
-                                        </p>
-                                        <p className="text-xs text-text-muted">
-                                            {timeLabel}
-                                        </p>
-                                    </div>
-                                </li>
-                            );
-                        })}
-                    </ul>
                 )}
             </div>
         </section>

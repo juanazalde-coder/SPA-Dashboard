@@ -5,8 +5,17 @@ import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { TasksPage } from "./pages/TasksPage";
 
 export default function App() {
-    const { tasks, logs, isLoading, error, addTask, toggleTask, removeTask } =
-        useTasks();
+    const {
+        tasks,
+        logs,
+        isLoading,
+        error,
+        addTask,
+        toggleTask,
+        updateTask,
+        removeTask,
+        clearLogs,
+    } = useTasks();
 
     return (
         <BrowserRouter>
@@ -22,13 +31,20 @@ export default function App() {
                                 error={error}
                                 addTask={addTask}
                                 toggleTask={toggleTask}
+                                updateTask={updateTask}
                                 removeTask={removeTask}
                             />
                         }
                     />
                     <Route
                         path="/analytics"
-                        element={<AnalyticsPage tasks={tasks} logs={logs} />}
+                        element={
+                            <AnalyticsPage
+                                tasks={tasks}
+                                logs={logs}
+                                onClearLogs={clearLogs}
+                            />
+                        }
                     />
                     <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>

@@ -10,6 +10,7 @@ import {
     createCompletionLog,
     createTask,
     deleteTask,
+    editTask,
     getLocalDateKey,
     toggleTaskStatus,
 } from "../utils/taskHelpers";
@@ -66,6 +67,41 @@ export function useTasks() {
         }
     }
 
+    async function updateTask(taskId, updatedFields) {
+        try {
+            setError(null);
+            const updatedTasks = editTask(tasks, taskId, updatedFields);
+            const editedTask = updatedTasks.find((t) => t.id === taskId);
+
+            const todayKey = getLocalDateKey();
+            const updatedLogs = editedTask
+                ? logs.map((log) => {
+                      if (log.taskId !== taskId || log.dateKey !== todayKey) {
+                          return log;
+                      }
+                      return {
+                          ...log,
+                          taskTitle: editedTask.title,
+                          category: editedTask.category,
+                          priority: editedTask.priority,
+                          repeat: editedTask.repeat,
+                      };
+                  })
+                : logs;
+
+            setTasks(updatedTasks);
+            setLogs(updatedLogs);
+
+            await Promise.all([
+                saveTasks(updatedTasks),
+                saveCompletionLogs(updatedLogs),
+            ]);
+        } catch (err) {
+            setError(err.message || "Failed to update task.");
+            console.error(err);
+        }
+    }
+
     async function toggleTask(taskId) {
         const targetTask = tasks.find((task) => task.id === taskId);
         if (!targetTask) return;
@@ -110,6 +146,17 @@ export function useTasks() {
         }
     }
 
+    async function clearLogs() {
+        try {
+            setError(null);
+            setLogs([]);
+            await saveCompletionLogs([]);
+        } catch (err) {
+            setError(err.message || "Failed to clear history.");
+            console.error(err);
+        }
+    }
+
     return {
         tasks,
         logs,
@@ -117,6 +164,8 @@ export function useTasks() {
         error,
         addTask,
         toggleTask,
+        updateTask,
         removeTask,
+        clearLogs,
     };
 }

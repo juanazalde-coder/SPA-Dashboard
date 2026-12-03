@@ -13,6 +13,7 @@ export function TasksPage({
     error,
     addTask,
     toggleTask,
+    updateTask,
     removeTask,
 }) {
     const [showCompleted, setShowCompleted] = useState(false);
@@ -45,7 +46,7 @@ export function TasksPage({
             )}
 
             {/* Encabezado limpio + Stats */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-white/[0.08]">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-white/8">
                 <div>
                     <h2
                         id="tasks-heading"
@@ -53,7 +54,7 @@ export function TasksPage({
                     >
                         {showCompleted ? "Completed Tasks" : "Today's Flow"}
                     </h2>
-                    <p className="text-xs text-slate-400 capitalize mt-1">
+                    <p className="text-xs text-zinc-400 capitalize mt-1">
                         {todayLabel} • {stats.pending} remaining
                     </p>
                 </div>
@@ -74,6 +75,7 @@ export function TasksPage({
                     tasks={visibleTasks}
                     isLoading={isLoading}
                     onToggleTask={toggleTask}
+                    onUpdateTask={updateTask}
                     onRemoveTask={removeTask}
                 />
             </section>
@@ -83,7 +85,7 @@ export function TasksPage({
                 type="button"
                 aria-pressed={showCompleted}
                 onClick={() => setShowCompleted((prev) => !prev)}
-                className="w-full glass-surface rounded-2xl px-4 py-3.5 flex items-center justify-center gap-2.5 text-sm font-medium text-slate-200 hover:text-white cursor-pointer group"
+                className="w-full glass-surface rounded-2xl px-4 py-3.5 flex items-center justify-center gap-2.5 text-sm font-medium text-zinc-200 hover:text-white cursor-pointer group"
             >
                 <span
                     aria-hidden="true"
